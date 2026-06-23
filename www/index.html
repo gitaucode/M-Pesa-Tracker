@@ -74,6 +74,24 @@
       <input type="tel" id="login-pin" placeholder="••••" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="current-password" style="width:100%;padding:14px;border:1px solid var(--color-border);border-radius:var(--r-md);font-size:24px;text-align:center;letter-spacing:12px;-webkit-text-security:disc;">
     </div>
     <button class="btn btn-primary btn-full btn-lg" id="login-submit" onclick="Auth.login()">Log In</button>
+    <button class="btn btn-secondary btn-full" onclick="Auth.showPinRecovery()" style="margin-top:12px;">Forgot PIN?</button>
+  </div>
+
+  <div id="pin-recovery-screen" class="hidden" style="position:fixed;inset:0;background:var(--color-bg);z-index:9990;display:flex;flex-direction:column;padding:var(--sp-6);">
+    <button class="icon-btn" onclick="Auth.hidePinRecovery()" aria-label="Back"><i data-lucide="arrow-left"></i></button>
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;">
+      <h2 style="font-size:24px;font-weight:800;text-align:center;margin-bottom:8px;">Reset Account PIN</h2>
+      <p style="color:var(--color-muted);text-align:center;margin-bottom:24px;">We will email a 6-digit code to verify it is you.</p>
+      <input type="email" id="recover-email" placeholder="Account email" autocomplete="email" style="width:100%;padding:14px;border:1px solid var(--color-border);border-radius:var(--r-md);font-size:16px;margin-bottom:12px;">
+      <button class="btn btn-secondary btn-full" id="recover-send" onclick="Auth.requestPinReset()">Send Reset Code</button>
+      <div id="recover-code-wrap" class="hidden" style="margin-top:18px;">
+        <input type="text" id="recover-code" placeholder="000000" inputmode="numeric" maxlength="6" autocomplete="one-time-code" style="width:100%;padding:14px;border:1px solid var(--color-border);border-radius:var(--r-md);font-size:24px;text-align:center;letter-spacing:8px;">
+      </div>
+      <div id="recover-newpin-wrap" class="hidden" style="margin-top:12px;">
+        <input type="tel" id="recover-new-pin" placeholder="New 4-digit PIN" inputmode="numeric" maxlength="4" autocomplete="new-password" style="width:100%;padding:14px;border:1px solid var(--color-border);border-radius:var(--r-md);font-size:20px;text-align:center;letter-spacing:8px;">
+        <button class="btn btn-primary btn-full btn-lg" id="recover-complete" onclick="Auth.completePinReset()" style="margin-top:14px;">Reset PIN</button>
+      </div>
+    </div>
   </div>
 
   <div id="unlock-screen" class="hidden" style="position:fixed;inset:0;background:var(--color-bg);z-index:9991;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:var(--sp-6) 0;">
@@ -354,6 +372,14 @@
             <option value="this_year">This Year</option>
           </select>
         </div>
+        <div class="advanced-filter-grid">
+          <select id="tx-category-filter" class="input" onchange="Transactions.filterCategory(this.value)">
+            <option value="all">All categories</option>
+          </select>
+          <input type="number" id="tx-min-amount" class="input" placeholder="Min KES" min="0" oninput="Transactions.filterAmount()">
+          <input type="number" id="tx-max-amount" class="input" placeholder="Max KES" min="0" oninput="Transactions.filterAmount()">
+          <button class="btn btn-sm btn-secondary" onclick="Transactions.clearAdvancedFilters()">Clear</button>
+        </div>
 
         <!-- Filter Chips -->
         <div class="chip-row" id="tx-filter-chips">
@@ -451,6 +477,27 @@
           <div class="insight-section-body" id="insights-recipients">
             <!-- Populated by JS -->
           </div>
+        </div>
+
+        <div class="section-header">
+          <div class="section-title">Cashflow Calendar</div>
+        </div>
+        <div class="insight-section" style="margin:0 var(--sp-4) var(--sp-4);">
+          <div class="cash-calendar" id="cash-calendar"></div>
+        </div>
+
+        <div class="section-header">
+          <div class="section-title">Merchant Insights</div>
+        </div>
+        <div class="insight-section" style="margin:0 var(--sp-4) var(--sp-4);">
+          <div class="insight-section-body" id="merchant-insights"></div>
+        </div>
+
+        <div class="section-header">
+          <div class="section-title">Spending Anomalies</div>
+        </div>
+        <div class="insight-section" style="margin:0 var(--sp-4) var(--sp-4);">
+          <div class="insight-section-body" id="anomaly-list"></div>
         </div>
 
         <!-- Fees & Fuliza -->
@@ -569,6 +616,13 @@
           <!-- Populated by JS -->
         </div>
 
+        <div class="section-header">
+          <div class="section-title">Report Card</div>
+        </div>
+        <div class="report-summary-card" id="rpt-card">
+          <!-- Populated by JS -->
+        </div>
+
         <!-- Top Categories in Report -->
         <div class="section-header">
           <div class="section-title">Top Categories</div>
@@ -649,6 +703,15 @@
             </div>
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-muted);"></i>
           </div>
+          <div class="settings-row" onclick="Settings.backupData()">
+            <div class="settings-icon" style="background:#E0F7FA;color:#00838F;"><i data-lucide="download-cloud" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">Backup & Restore</div>
+              <div class="settings-desc">Export encrypted-ready JSON or restore a saved backup</div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-muted);"></i>
+          </div>
+          <input type="file" id="backup-file-input" accept="application/json" class="hidden" onchange="Settings.restoreData(this.files[0])">
           <div class="settings-row" onclick="Settings.deleteData()">
             <div class="settings-icon" style="background:#FFEBEE;color:#C62828;"><i data-lucide="trash-2" style="width:18px;height:18px;stroke-width:2;"></i></div>
             <div class="settings-info">
@@ -869,6 +932,13 @@
       <div id="rules-list" style="margin-bottom:16px;"></div>
       <div style="background:var(--color-bg);padding:12px;border-radius:12px;">
         <input class="input" type="text" id="rule-keyword-input" placeholder="Keyword (e.g. Netflix)" style="margin-bottom:8px;">
+        <select class="input" id="rule-match-select" style="margin-bottom:8px;">
+          <option value="any">Match name, account, till, or raw SMS</option>
+          <option value="name">Merchant/name only</option>
+          <option value="account">Account/reference only</option>
+          <option value="raw">Raw SMS text only</option>
+        </select>
+        <input class="input" type="number" id="rule-min-amount-input" placeholder="Minimum amount (optional)" min="0" style="margin-bottom:8px;">
         <select class="input" id="rule-cat-select" style="margin-bottom:12px;"><!-- JS --></select>
         <button class="btn btn-primary btn-full" onclick="Settings.addRule()">Add Rule</button>
       </div>

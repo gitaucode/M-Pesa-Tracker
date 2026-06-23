@@ -16,6 +16,9 @@ const State = {
   txFilter: 'all',
   txSearch: '',
   txDateFilter: 'all',
+  txAmountMin: '',
+  txAmountMax: '',
+  txCategoryFilter: 'all',
   customRules: [],
   charts: {},
   editingTxId: null,
@@ -148,6 +151,127 @@ const Utils = {
   pct(a, b) { return b === 0 ? 0 : Math.round((a / b) * 100); }
 };
 
+const Analytics = {
+  expenseTxs(txs = State.transactions) {
+    return txs.filter(t => Utils.isExpense(t.type));
+  },
+
+  merchantKey(tx) {
+    return (tx.till || tx.paybill || tx.account || tx.name || 'Unknown')
+      .toString()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .slice(0, 42) || 'unknown';
+  },
+
+  merchantLabel(tx) {
+    return tx.name || tx.till || tx.paybill || tx.account || 'Unknown merchant';
+  },
+
+  merchants(txs = State.transactions, limit = 10) {
+    const map = {};
+    this.expenseTxs(txs).forEach(tx => {
+      const key = this.merchantKey(tx);
+      if (!map[key]) map[key] = { key, name: this.merchantLabel(tx), total: 0, count: 0, lastDate: tx.date, categories: {} };
+      map[key].total += tx.amount;
+      map[key].count += 1;
+      if (new Date(tx.date) > new Date(map[key].lastDate)) map[key].lastDate = tx.date;
+      const cat = tx.userCategory || tx.category || 'unknown';
+      map[key].categories[cat] = (map[key].categories[cat] || 0) + tx.amount;
+    });
+    return Object.values(map)
+      .map(m => ({ ...m, category: Object.entries(m.categories).sort((a,b) => b[1] - a[1])[0]?.[0] || 'unknown' }))
+      .sort((a,b) => b.total - a.total)
+      .slice(0, limit);
+  },
+
+  recurring(txs = State.transactions) {
+    const byMerchant = {};
+    this.expenseTxs(txs).forEach(tx => {
+      const key = this.merchantKey(tx);
+      if (!byMerchant[key]) byMerchant[key] = { key, name: this.merchantLabel(tx), txs: [], category: tx.userCategory || tx.category || 'unknown' };
+      byMerchant[key].txs.push(tx);
+    });
+    return Object.values(byMerchant).flatMap(group => {
+      const sorted = group.txs.sort((a,b) => new Date(a.date) - new Date(b.date));
+      if (sorted.length < 2) return [];
+      const gaps = [];
+      for (let i = 1; i < sorted.length; i++) {
+        gaps.push(Math.round((new Date(sorted[i].date) - new Date(sorted[i - 1].date)) / 86400000));
+      }
+      const monthlyLike = gaps.some(g => g >= 24 && g <= 38) || ['rent','utilities','tv_internet','bills','subscriptions'].includes(group.category);
+      const weeklyLike = gaps.some(g => g >= 5 && g <= 9);
+      if (!monthlyLike && !weeklyLike && sorted.length < 3) return [];
+      const latest = sorted[sorted.length - 1];
+      const avgAmt = sorted.reduce((s,t) => s + t.amount, 0) / sorted.length;
+      const interval = monthlyLike ? 30 : 7;
+      const nextDate = new Date(latest.date);
+      nextDate.setDate(nextDate.getDate() + interval);
+      return [{ ...group, avgAmt, count: sorted.length, lastDate: latest.date, nextDate: nextDate.toISOString(), interval }];
+    }).sort((a,b) => new Date(a.nextDate) - new Date(b.nextDate));
+  },
+
+  anomalies(txs = State.transactions) {
+    const expenses = this.expenseTxs(txs).sort((a,b) => new Date(b.date) - new Date(a.date));
+    const merchants = {};
+    const results = [];
+    expenses.slice().reverse().forEach(tx => {
+      const key = this.merchantKey(tx);
+      const history = merchants[key] || [];
+      const avg = history.length ? history.reduce((s,t) => s + t.amount, 0) / history.length : 0;
+      if (!history.length) results.push({ tx, type: 'new', title: 'New merchant', detail: `${this.merchantLabel(tx)} appeared for the first time.` });
+      else if (avg > 0 && tx.amount >= avg * 2.5 && tx.amount - avg > 500) results.push({ tx, type: 'high', title: 'Unusually high payment', detail: `${Utils.fmt(tx.amount)} is much higher than the usual ${Utils.fmt(avg)}.` });
+      if (history.some(old => Math.abs(new Date(tx.date) - new Date(old.date)) < 15 * 60 * 1000 && Math.abs(old.amount - tx.amount) < 1)) {
+        results.push({ tx, type: 'duplicate', title: 'Possible duplicate', detail: `${Utils.fmt(tx.amount)} repeated close together.` });
+      }
+      merchants[key] = [...history, tx].slice(-10);
+    });
+    return results.sort((a,b) => new Date(b.tx.date) - new Date(a.tx.date)).slice(0, 8);
+  },
+
+  calendarMonth(txs = State.transactions, date = new Date()) {
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    const days = new Date(year, month + 1, 0).getDate();
+    return Array.from({ length: days }, (_, i) => {
+      const day = i + 1;
+      const dayTx = txs.filter(tx => {
+        const d = new Date(tx.date);
+        return d.getFullYear() === year && d.getMonth() === month && d.getDate() === day;
+      });
+      return {
+        day,
+        spent: Utils.totalSpent(dayTx),
+        received: Utils.totalReceived(dayTx),
+        count: dayTx.length,
+      };
+    });
+  },
+
+  reportCard(txs = Utils.filterByPeriod(State.transactions, 'jun')) {
+    const spent = Utils.totalSpent(txs);
+    const received = Utils.totalReceived(txs);
+    const merchants = this.merchants(txs, 1);
+    const categories = Utils.groupByCategory(txs);
+    const anomalies = this.anomalies(txs);
+    const recurring = this.recurring(txs);
+    return {
+      spent,
+      received,
+      fees: Utils.totalFees(txs),
+      fuliza: Utils.totalFuliza(txs),
+      topMerchant: merchants[0],
+      topCategory: categories[0],
+      anomalies: anomalies.length,
+      recurring: recurring.length,
+      recommendation: categories[0]
+        ? `Watch ${CATEGORIES[categories[0].cat]?.label || 'your top category'}; it leads this period at ${Utils.fmt(categories[0].total)}.`
+        : 'Sync M-Pesa messages to unlock recommendations.',
+    };
+  }
+};
+
 // ── TOAST ─────────────────────────────────────────────────
 const Toast = {
   show(msg, duration = 2800) {
@@ -216,8 +340,63 @@ const Auth = {
     document.getElementById('login-screen').classList.remove('hidden');
   },
 
+  showPinRecovery() {
+    document.getElementById('login-screen').classList.add('hidden');
+    document.getElementById('pin-recovery-screen').classList.remove('hidden');
+    document.getElementById('recover-code-wrap').classList.add('hidden');
+    document.getElementById('recover-newpin-wrap').classList.add('hidden');
+    document.getElementById('recover-email').value = document.getElementById('login-email')?.value || '';
+    document.getElementById('recover-code').value = '';
+    document.getElementById('recover-new-pin').value = '';
+  },
+
+  hidePinRecovery() {
+    document.getElementById('pin-recovery-screen').classList.add('hidden');
+    document.getElementById('login-screen').classList.remove('hidden');
+  },
+
+  async requestPinReset() {
+    const email = document.getElementById('recover-email').value.trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) return Toast.show('Enter your account email');
+    Utils.setBtnLoading('recover-send', true, 'Sending');
+    try {
+      await this.request('/request-pin-reset', { method: 'POST', body: JSON.stringify({ email }) });
+      this.pendingEmail = email;
+      document.getElementById('recover-code-wrap').classList.remove('hidden');
+      document.getElementById('recover-newpin-wrap').classList.remove('hidden');
+      Toast.show('Reset code sent');
+    } catch (error) {
+      Toast.show(error.message || 'Could not send reset code');
+    } finally {
+      Utils.setBtnLoading('recover-send', false);
+    }
+  },
+
+  async completePinReset() {
+    const email = document.getElementById('recover-email').value.trim();
+    const code = document.getElementById('recover-code').value.trim();
+    const newPin = document.getElementById('recover-new-pin').value.trim();
+    if (!/^\d{6}$/.test(code)) return Toast.show('Enter the 6-digit code');
+    if (!/^\d{4}$/.test(newPin)) return Toast.show('Enter a new 4-digit PIN');
+    Utils.setBtnLoading('recover-complete', true, 'Updating');
+    try {
+      const data = await this.request('/complete-pin-reset', { method: 'POST', body: JSON.stringify({ email, code, newPin }) });
+      localStorage.setItem(this.tokenKey, data.token);
+      localStorage.setItem('mpesa_user_name', data.user.name);
+      State.userProfile = data.user;
+      document.getElementById('pin-recovery-screen').classList.add('hidden');
+      await Onboarding._completeBoot();
+      Toast.show('PIN reset complete');
+    } catch (error) {
+      Toast.show(error.message || 'Could not reset PIN');
+    } finally {
+      Utils.setBtnLoading('recover-complete', false);
+    }
+  },
+
   showWelcome() {
     document.getElementById('login-screen').classList.add('hidden');
+    document.getElementById('pin-recovery-screen')?.classList.add('hidden');
     document.getElementById('verification-screen').classList.add('hidden');
     document.getElementById('onboarding').classList.remove('hidden');
   },
@@ -726,6 +905,7 @@ const App = {
       categories:   ['Categories',    'Spending breakdown'],
       insights:     ['Insights',      'What your data says'],
       budgets:      ['Budgets',       'Track your limits'],
+      subscriptions: ['Recurring',     'Bills and subscriptions'],
       reports:      ['Reports',       'Monthly summary'],
       settings:     ['Settings',      'Preferences & privacy']
     };
@@ -745,6 +925,7 @@ const App = {
       case 'categories':   Categories.render();   break;
       case 'insights':     Insights.render();     break;
       case 'budgets':      Budgets.render();      break;
+      case 'subscriptions':Subscriptions.render();break;
       case 'reports':      Reports.render();      break;
       case 'settings':     break;
     }
@@ -977,6 +1158,7 @@ const Dashboard = {
 // ── TRANSACTIONS ──────────────────────────────────────────
 const Transactions = {
   render() {
+    this._populateCategoryFilter();
     this._renderList();
   },
 
@@ -996,6 +1178,39 @@ const Transactions = {
   filterDate(period) {
     State.txDateFilter = period;
     this._renderList();
+  },
+
+  filterCategory(cat) {
+    State.txCategoryFilter = cat;
+    this._renderList();
+  },
+
+  filterAmount() {
+    State.txAmountMin = document.getElementById('tx-min-amount')?.value || '';
+    State.txAmountMax = document.getElementById('tx-max-amount')?.value || '';
+    this._renderList();
+  },
+
+  clearAdvancedFilters() {
+    State.txAmountMin = State.txAmountMax = '';
+    State.txCategoryFilter = 'all';
+    const min = document.getElementById('tx-min-amount');
+    const max = document.getElementById('tx-max-amount');
+    const cat = document.getElementById('tx-category-filter');
+    if (min) min.value = '';
+    if (max) max.value = '';
+    if (cat) cat.value = 'all';
+    this._renderList();
+  },
+
+  _populateCategoryFilter() {
+    const select = document.getElementById('tx-category-filter');
+    if (!select || select.dataset.ready === '1') return;
+    select.innerHTML = '<option value="all">All categories</option>' + Object.entries(CATEGORIES)
+      .filter(([key]) => !['unknown'].includes(key))
+      .map(([key, cat]) => `<option value="${key}">${cat.label}</option>`)
+      .join('');
+    select.dataset.ready = '1';
   },
 
   _renderList() {
@@ -1027,6 +1242,15 @@ const Transactions = {
         return true;
       });
     }
+
+    if (State.txCategoryFilter !== 'all') {
+      txs = txs.filter(t => (t.userCategory || t.category) === State.txCategoryFilter);
+    }
+
+    const min = parseFloat(State.txAmountMin);
+    const max = parseFloat(State.txAmountMax);
+    if (!Number.isNaN(min)) txs = txs.filter(t => t.amount >= min);
+    if (!Number.isNaN(max)) txs = txs.filter(t => t.amount <= max);
 
     if (txs.length === 0) {
       Utils.html('tx-list-container', `
@@ -1330,6 +1554,55 @@ const Insights = {
         </div>
       </div>`;
     Utils.html('insights-cash-leak', cashHtml);
+    this._renderCalendar(junTx);
+    this._renderMerchants(junTx);
+    this._renderAnomalies(junTx);
+    if (window.lucide) lucide.createIcons();
+  },
+
+  _renderCalendar(txs) {
+    const days = Analytics.calendarMonth(txs);
+    Utils.html('cash-calendar', days.map(d => `
+      <div class="cash-day ${d.spent ? 'has-spend' : ''} ${d.received ? 'has-income' : ''}">
+        <div class="cash-day-num">${d.day}</div>
+        <div>
+          ${d.spent ? `<div class="cash-day-amt" style="color:var(--color-danger);">-${Utils.fmt(d.spent).replace('KES ', '')}</div>` : ''}
+          ${d.received ? `<div class="cash-day-amt" style="color:var(--color-success);">+${Utils.fmt(d.received).replace('KES ', '')}</div>` : ''}
+        </div>
+      </div>`).join(''));
+  },
+
+  _renderMerchants(txs) {
+    const merchants = Analytics.merchants(txs, 6);
+    Utils.html('merchant-insights', merchants.length ? merchants.map(m => {
+      const info = CATEGORIES[m.category] || CATEGORIES.unknown;
+      return `
+        <div class="mini-row">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <div class="cat-icon-wrap" style="background:${info.bg};color:${info.color};flex-shrink:0;">${Utils.icon(info.icon,16)}</div>
+            <div style="min-width:0;">
+              <div class="mini-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${m.name}</div>
+              <div class="mini-sub">${m.count} payment${m.count !== 1 ? 's' : ''} · last ${Utils.fmtDate(m.lastDate)}</div>
+            </div>
+          </div>
+          <div class="mini-amount">${Utils.fmt(m.total)}</div>
+        </div>`;
+    }).join('') : '<div class="mini-sub">No merchant spending found for this period.</div>');
+  },
+
+  _renderAnomalies(txs) {
+    const anomalies = Analytics.anomalies(txs);
+    Utils.html('anomaly-list', anomalies.length ? anomalies.map(a => `
+      <div class="mini-row">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="risk-pill">${a.type}</span>
+            <span class="mini-title">${a.title}</span>
+          </div>
+          <div class="mini-sub">${a.detail} · ${Utils.fmtDate(a.tx.date)}</div>
+        </div>
+        <div class="mini-amount">${Utils.fmt(a.tx.amount)}</div>
+      </div>`).join('') : '<div class="mini-sub">No unusual spending patterns detected.</div>');
   },
 
   _renderTrend() {
@@ -1412,6 +1685,16 @@ const Budgets = {
         const info = CATEGORIES[cat] || CATEGORIES.unknown;
         alerts.push({ type:'warning', icon:'alert-triangle', title:`${info.label} budget at ${pct}%`,
           desc:`You've used ${Utils.fmt(spent)} of ${Utils.fmt(budget.limit)}. Slow down!` });
+      } else if (pct >= 50) {
+        const info = CATEGORIES[cat] || CATEGORIES.unknown;
+        alerts.push({ type:'info', icon:'gauge', title:`${info.label} budget halfway used`,
+          desc:`You have ${Utils.fmt(Math.max(0, budget.limit - spent))} left this month.` });
+      }
+      const projected = spent / Math.max(1, now.getDate()) * new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      if (pct < 80 && projected > budget.limit * 1.08) {
+        const info = CATEGORIES[cat] || CATEGORIES.unknown;
+        alerts.push({ type:'warning', icon:'trending-up', title:`${info.label} may exceed budget`,
+          desc:`At this pace you may spend about ${Utils.fmt(projected)} by month-end.` });
       }
     }
 
@@ -1556,36 +1839,7 @@ const Subscriptions = {
     const list = document.getElementById('subs-list');
     if (!list) return;
 
-    // Very naive subscription detection:
-    // Look for transactions in 'tv_internet', 'bills', 'utilities' 
-    // that have similar names across multiple months.
-    const subs = [];
-    const targets = ['tv_internet', 'bills', 'utilities'];
-    
-    // Group expenses by name
-    const byName = {};
-    State.transactions.filter(t => Utils.isExpense(t.type) && targets.includes(t.userCategory || t.category)).forEach(t => {
-      const nm = t.name.replace(/[^A-Za-z0-9]/g, '').toLowerCase().substring(0, 15);
-      if (!byName[nm]) byName[nm] = { name: t.name, txs: [], cat: t.userCategory || t.category };
-      byName[nm].txs.push(t);
-    });
-
-    for (const key in byName) {
-      const data = byName[key];
-      // If we paid them more than once, guess it's a subscription
-      if (data.txs.length > 1) {
-        // Find most recent payment
-        const latest = data.txs.sort((a,b) => new Date(b.date) - new Date(a.date))[0];
-        const avgAmt = data.txs.reduce((s,t) => s + t.amount, 0) / data.txs.length;
-        
-        subs.push({
-          name: data.name,
-          cat: data.cat,
-          avgAmt: avgAmt,
-          lastDate: new Date(latest.date)
-        });
-      }
-    }
+    const subs = Analytics.recurring(State.transactions);
 
     if (subs.length === 0) {
       list.innerHTML = `
@@ -1598,10 +1852,8 @@ const Subscriptions = {
     }
 
     list.innerHTML = subs.map(sub => {
-      const info = CATEGORIES[sub.cat] || CATEGORIES.unknown;
-      // Guess next date: add ~30 days to last date
-      const nextDate = new Date(sub.lastDate);
-      nextDate.setDate(nextDate.getDate() + 30);
+      const info = CATEGORIES[sub.category] || CATEGORIES.unknown;
+      const nextDate = new Date(sub.nextDate);
       const isDueSoon = (nextDate - new Date()) / (1000 * 60 * 60 * 24) <= 5;
       
       return `
@@ -1611,7 +1863,7 @@ const Subscriptions = {
           </div>
           <div class="tx-details">
             <div class="tx-title">${sub.name}</div>
-            <div class="tx-date">Estimated next: ${Utils.fmtDate(nextDate.toISOString())}</div>
+            <div class="tx-date">${sub.interval === 7 ? 'Weekly' : 'Monthly'} · estimated next: ${Utils.fmtDate(nextDate.toISOString())}</div>
           </div>
           <div class="tx-amount" style="text-align:right;">
             <div style="font-weight:700;">~${Utils.fmt(sub.avgAmt)}</div>
@@ -1689,6 +1941,25 @@ const Reports = {
       <div class="report-total-row">
         <span style="font-size:14px;font-weight:700;opacity:0.85;">Net Cash Movement</span>
         <span style="font-size:18px;font-weight:800;">${netMovement >= 0 ? '+' : ''}${Utils.fmt(netMovement)}</span>
+      </div>`);
+
+    const card = Analytics.reportCard(txs);
+    Utils.html('rpt-card', `
+      <div class="report-row">
+        ${rl('store','Top Merchant','var(--color-info)')}
+        <span class="report-value">${card.topMerchant ? `${card.topMerchant.name} · ${Utils.fmt(card.topMerchant.total)}` : 'None yet'}</span>
+      </div>
+      <div class="report-row">
+        ${rl('repeat','Recurring Bills','var(--color-accent)')}
+        <span class="report-value">${card.recurring} detected</span>
+      </div>
+      <div class="report-row">
+        ${rl('alert-triangle','Anomalies','var(--color-warning)')}
+        <span class="report-value">${card.anomalies} flagged</span>
+      </div>
+      <div class="report-total-row">
+        <span style="font-size:14px;font-weight:700;opacity:0.85;">Recommendation</span>
+        <span style="font-size:13px;font-weight:800;text-align:right;max-width:58%;">${card.recommendation}</span>
       </div>`);
 
     // Top categories
@@ -1836,7 +2107,7 @@ const Settings = {
       <div style="display:flex;align-items:center;justify-content:space-between;background:var(--color-bg);padding:12px;border-radius:8px;margin-bottom:8px;">
         <div>
           <div style="font-weight:600;font-size:14px;">"${rule.keyword}"</div>
-          <div style="font-size:12px;color:var(--color-muted);">?? ${CATEGORIES[rule.cat]?.label || rule.cat}</div>
+          <div style="font-size:12px;color:var(--color-muted);">${rule.match || 'any'}${rule.minAmount ? ` · min ${Utils.fmt(rule.minAmount)}` : ''} · ${CATEGORIES[rule.cat]?.label || rule.cat}</div>
         </div>
         <button class="icon-btn" onclick="Settings.removeRule(${idx})">
           <i data-lucide="trash-2" style="width:16px;height:16px;color:var(--color-danger);"></i>
@@ -1849,14 +2120,18 @@ const Settings = {
   addRule() {
     const input = document.getElementById('rule-keyword-input');
     const select = document.getElementById('rule-cat-select');
+    const matchSelect = document.getElementById('rule-match-select');
+    const minInput = document.getElementById('rule-min-amount-input');
     const keyword = input.value.trim().toLowerCase();
     const cat = select.value;
+    const minAmount = parseFloat(minInput?.value || '');
     if (!keyword) return Toast.show('Please enter a keyword');
     
-    State.customRules.push({ keyword, cat });
+    State.customRules.push({ keyword, cat, match: matchSelect?.value || 'any', minAmount: Number.isNaN(minAmount) ? 0 : minAmount });
     localStorage.setItem('mpesa_custom_rules', JSON.stringify(State.customRules));
     
     input.value = '';
+    if (minInput) minInput.value = '';
     this.renderRules();
     Toast.show('Rule added');
     
@@ -1865,7 +2140,7 @@ const Settings = {
       State.transactions.forEach(tx => {
         // Only re-categorize if user hasn't explicitly overridden it
         if (!tx.userCategory) {
-          tx.category = MpesaParser.categorize(tx.type, tx.name, tx.account, State.customRules);
+          tx.category = MpesaParser.categorize(tx.type, tx.name, tx.account, State.customRules, tx.amount, tx.raw);
         }
       });
       App.renderAll();
@@ -1882,7 +2157,7 @@ const Settings = {
     if (State.transactions && window.MpesaParser) {
       State.transactions.forEach(tx => {
         if (!tx.userCategory) {
-          tx.category = MpesaParser.categorize(tx.type, tx.name, tx.account, State.customRules);
+          tx.category = MpesaParser.categorize(tx.type, tx.name, tx.account, State.customRules, tx.amount, tx.raw);
         }
       });
       App.renderAll();
@@ -1898,6 +2173,57 @@ const Settings = {
   exportData() {
     Reports._period = 'all';
     Reports.exportCSV();
+  },
+
+  backupData() {
+    const backup = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      transactions: State.transactions,
+      budgets: State.budgets,
+      customRules: State.customRules,
+      dailyLimit: State.dailyLimit,
+      categoryOverrides: JSON.parse(localStorage.getItem('cat_overrides') || '{}'),
+      settings: State.settings,
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mpesa_tracker_backup_${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    Toast.show('Backup downloaded');
+    setTimeout(() => document.getElementById('backup-file-input')?.click(), 600);
+  },
+
+  restoreData(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!Array.isArray(data.transactions)) throw new Error('Invalid backup file');
+        State.transactions = data.transactions;
+        State.budgets = data.budgets || { ...DEFAULT_BUDGETS };
+        State.customRules = data.customRules || [];
+        State.dailyLimit = data.dailyLimit || State.dailyLimit;
+        State.settings = data.settings || State.settings;
+        localStorage.setItem(SmsReader.cacheKey, JSON.stringify(State.transactions));
+        localStorage.setItem('mpesa_budgets', JSON.stringify(State.budgets));
+        localStorage.setItem('mpesa_custom_rules', JSON.stringify(State.customRules));
+        localStorage.setItem('mpesa_daily_limit', String(State.dailyLimit));
+        localStorage.setItem('cat_overrides', JSON.stringify(data.categoryOverrides || {}));
+        App.renderAll();
+        Toast.show('Backup restored');
+      } catch (error) {
+        Toast.show(error.message || 'Could not restore backup');
+      } finally {
+        const input = document.getElementById('backup-file-input');
+        if (input) input.value = '';
+      }
+    };
+    reader.readAsText(file);
   },
 
   deleteData() {

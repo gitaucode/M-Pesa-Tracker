@@ -523,6 +523,61 @@ ul { list-style: none; }
   color: var(--color-accent);
 }
 
+.advanced-filter-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-4) var(--sp-3);
+}
+
+.advanced-filter-grid .btn { min-height: 42px; }
+
+.cash-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  padding: var(--sp-4);
+}
+
+.cash-day {
+  min-height: 54px;
+  border-radius: var(--r-sm);
+  background: var(--color-surface-2);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border: 1px solid var(--color-border-light);
+}
+
+.cash-day.has-spend { border-color: rgba(198,40,40,0.24); background: #fff7f7; }
+.cash-day.has-income { border-color: rgba(27,127,63,0.24); background: #f4fcf7; }
+.cash-day-num { font-size: 11px; font-weight: 800; color: var(--color-muted); }
+.cash-day-amt { font-size: 10px; font-weight: 800; color: var(--color-dark); line-height: 1.2; }
+
+.mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 12px 0;
+  border-top: 1px solid var(--color-border-light);
+}
+
+.mini-row:first-child { border-top: none; }
+.mini-title { font-size: 14px; font-weight: 800; color: var(--color-dark); }
+.mini-sub { font-size: 12px; color: var(--color-muted); margin-top: 2px; }
+.mini-amount { font-size: 14px; font-weight: 800; color: var(--color-dark); text-align: right; }
+.risk-pill {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  border-radius: var(--r-full);
+  padding: 3px 8px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
 /* Cards */
 .card {
   background: var(--color-surface);

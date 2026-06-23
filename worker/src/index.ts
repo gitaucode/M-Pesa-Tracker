@@ -435,6 +435,52 @@ export default {
         return json({ success: true, user: { id: user.id, name: user.name, email: user.email }, ...session }, 200, corsHeaders);
       }
 
+      if (path === '/request-pin-reset' && request.method === 'POST') {
+        const { email } = await request.json() as { email?: string };
+        const cleanEmail = email?.trim().toLowerCase() || '';
+        const user = await env.DB.prepare('SELECT id, email FROM users WHERE email = ? AND email_verified_at IS NOT NULL')
+          .bind(cleanEmail).first<{ id: number; email: string }>();
+        if (user) {
+          const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
+          const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+          await env.DB.prepare(`
+            INSERT INTO email_verifications (user_id, code_hash, expires_at, attempts)
+            VALUES (?, ?, ?, 0)
+            ON CONFLICT(user_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0
+          `).bind(user.id, await sha256(code), expiresAt).run();
+          await sendVerificationEmail(env, user.email, code);
+        }
+        return json({ success: true }, 200, corsHeaders);
+      }
+
+      if (path === '/complete-pin-reset' && request.method === 'POST') {
+        const { email, code, newPin } = await request.json() as { email?: string; code?: string; newPin?: string };
+        const cleanEmail = email?.trim().toLowerCase() || '';
+        if (!/^\d{6}$/.test(code || '') || !/^\d{4}$/.test(newPin || '')) {
+          return json({ error: 'Valid code and 4-digit PIN required' }, 400, corsHeaders);
+        }
+        const record = await env.DB.prepare(`
+          SELECT users.id, users.name, users.email, email_verifications.code_hash, email_verifications.expires_at, email_verifications.attempts
+          FROM users JOIN email_verifications ON email_verifications.user_id = users.id
+          WHERE users.email = ? AND users.email_verified_at IS NOT NULL
+        `).bind(cleanEmail).first<{ id: number; name: string; email: string; code_hash: string; expires_at: string; attempts: number }>();
+        if (!record || record.attempts >= 5 || new Date(record.expires_at) <= new Date()) {
+          return json({ error: 'Verification code is invalid or expired' }, 400, corsHeaders);
+        }
+        await env.DB.prepare('UPDATE email_verifications SET attempts = attempts + 1 WHERE user_id = ?').bind(record.id).run();
+        if (!secureEqual(record.code_hash, await sha256(code || ''))) {
+          return json({ error: 'Verification code is invalid or expired' }, 400, corsHeaders);
+        }
+        const salt = randomToken(16);
+        const pinHash = await hashPin(newPin!, salt);
+        await env.DB.batch([
+          env.DB.prepare('UPDATE users SET pin_hash = ?, pin_salt = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').bind(pinHash, salt, record.id),
+          env.DB.prepare('DELETE FROM email_verifications WHERE user_id = ?').bind(record.id),
+        ]);
+        const session = await createSession(env.DB, record.id);
+        return json({ success: true, user: { id: record.id, name: record.name, email: record.email }, ...session }, 200, corsHeaders);
+      }
+
       if (path === '/verify-pin' && request.method === 'POST') {
         const user = await authenticate(request, env.DB);
         if (!user) return json({ error: 'Unauthorized' }, 401, corsHeaders);

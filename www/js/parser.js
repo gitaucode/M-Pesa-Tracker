@@ -52,13 +52,19 @@ const MpesaParser = (() => {
     return new Date(year, month, day, hour, min);
   }
 
-  function categorize(type, name, account, customRules = []) {
+  function categorize(type, name, account, customRules = [], amount = 0, raw = '') {
     const n = (name || '').toLowerCase();
     const a = (account || '').toLowerCase();
+    const r = (raw || '').toLowerCase();
 
     // Check custom rules first
     for (const rule of customRules) {
-      if (n.includes(rule.keyword) || a.includes(rule.keyword)) {
+      const keyword = (rule.keyword || '').toLowerCase();
+      if (!keyword) continue;
+      if (rule.minAmount && amount < rule.minAmount) continue;
+      const match = rule.match || 'any';
+      const haystack = match === 'name' ? n : match === 'account' ? a : match === 'raw' ? r : `${n} ${a} ${r}`;
+      if (haystack.includes(keyword)) {
         return rule.cat;
       }
     }
@@ -307,7 +313,7 @@ const MpesaParser = (() => {
     }
 
     if (result) {
-      result.category = categorize(result.type, result.name, result.account, customRules);
+      result.category = categorize(result.type, result.name, result.account, customRules, result.amount, smsText);
       result.id = 'TX_' + result.code;
       result.smsDate = senderDate || result.date;
       result.raw = smsText;
