@@ -1,0 +1,13 @@
+name = "mpesa-tracker-api"
+main = "src/index.ts"
+compatibility_date = "2024-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mpesa-users"
+database_id = "3779f270-d814-4cc4-bbcc-86ba394a06c8"
+
+[env.production]
+routes = [
+  { pattern = "https://mpesa-api.*.workers.dev/*", zone_name = "workers.dev" }
+]

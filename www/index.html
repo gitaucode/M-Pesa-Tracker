@@ -1,0 +1,1016 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1B5E37">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="M-Pesa Tracker — Your M-Pesa spending, finally explained.">
+  <title>M-Pesa Tracker</title>
+
+  <!-- Anti-flash: hide onboarding BEFORE first paint if user already has a session -->
+  <script>
+    (function() {
+      if (localStorage.getItem('mpesa_auth_token')) {
+        document.documentElement.setAttribute('data-has-session', '1');
+      }
+    })();
+  </script>
+
+  <!-- Styles -->
+  <link rel="stylesheet" href="css/style.css">
+
+  <!-- Bundled locally so startup works without waiting for a network CDN. -->
+  <script defer src="vendor/chart.umd.js"></script>
+  <script defer src="vendor/lucide.min.js"></script>
+</head>
+<body>
+
+<div id="app">
+
+  <!-- ═══════════════════════════════════════════════════════
+       ONBOARDING
+  ════════════════════════════════════════════════════════ -->
+  <div id="onboarding">
+
+
+    <!-- Slides -->
+    <div class="ob-slides">
+
+      <!-- Slide 0: Welcome -->
+      <div class="ob-slide active" id="ob-slide-0">
+        <div style="width:120px;height:120px;border-radius:50%;margin:0 auto 32px auto;display:flex;align-items:center;justify-content:center;background:var(--color-primary);">
+          <i data-lucide="wallet" style="width:60px;height:60px;color:white;stroke-width:1.5;"></i>
+        </div>
+        <div>
+          <p style="font-size:11px;font-weight:700;color:var(--color-accent);text-transform:uppercase;letter-spacing:1px;text-align:center;margin-bottom:8px;">Your M-Pesa, Explained</p>
+          <h1 class="ob-title">Finally understand<br>where your money goes</h1>
+        </div>
+        <p class="ob-subtitle">M-Pesa Tracker reads your M-Pesa messages and turns them into clear spending insights — instantly.</p>
+        <span class="ob-badge"><i data-lucide="check-circle" style="width:13px;height:13px;stroke-width:2.5;display:inline-block;vertical-align:middle;"></i> 100% private &nbsp;·&nbsp; Stays on your phone</span>
+      </div>
+
+    </div><!-- /ob-slides -->
+
+    <!-- Footer Buttons -->
+    <div class="ob-footer">
+      <button class="btn btn-primary btn-full btn-lg" id="ob-next-btn" onclick="Onboarding.startRegistration()">
+        Get Started →
+      </button>
+      <button class="btn btn-secondary btn-full" onclick="Auth.showLogin()" style="margin-top:12px;">
+        I already have an account
+      </button>
+    </div>
+  </div><!-- /onboarding -->
+
+  <div id="login-screen" class="hidden" style="position:fixed;inset:0;background:var(--color-bg);z-index:9990;display:flex;flex-direction:column;padding:var(--sp-6);">
+    <button class="icon-btn" onclick="Auth.showWelcome()" aria-label="Back"><i data-lucide="arrow-left"></i></button>
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;">
+      <h2 style="font-size:24px;font-weight:800;text-align:center;margin-bottom:8px;">Welcome Back</h2>
+      <p style="color:var(--color-muted);text-align:center;margin-bottom:24px;">Log in with your verified email and PIN.</p>
+      <input type="email" id="login-email" placeholder="Email address" autocomplete="email" style="width:100%;padding:14px;border:1px solid var(--color-border);border-radius:var(--r-md);font-size:16px;margin-bottom:12px;">
+      <input type="tel" id="login-pin" placeholder="••••" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="current-password" style="width:100%;padding:14px;border:1px solid var(--color-border);border-radius:var(--r-md);font-size:24px;text-align:center;letter-spacing:12px;-webkit-text-security:disc;">
+    </div>
+    <button class="btn btn-primary btn-full btn-lg" id="login-submit" onclick="Auth.login()">Log In</button>
+  </div>
+
+  <div id="unlock-screen" class="hidden" style="position:fixed;inset:0;background:var(--color-bg);z-index:9991;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:var(--sp-6) 0;">
+    <div style="text-align:center;margin-bottom:var(--sp-4);">
+      <div style="width:72px;height:72px;border-radius:50%;margin:0 auto 16px;display:flex;align-items:center;justify-content:center;background:var(--color-primary);color:white;">
+        <i data-lucide="lock" style="width:32px;height:32px;"></i>
+      </div>
+      <h2 id="unlock-greeting" style="font-size:22px;font-weight:800;color:var(--color-dark);margin-bottom:4px;">Welcome back</h2>
+      <p style="color:var(--color-muted);font-size:14px;">Enter your PIN to unlock</p>
+    </div>
+
+    <!-- PIN dots -->
+    <div id="unlock-dots" style="display:flex;gap:14px;margin-bottom:8px;">
+      <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+      <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+      <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+      <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+    </div>
+
+    <!-- Inline error message -->
+    <p id="unlock-msg" style="font-size:13px;font-weight:600;min-height:18px;margin-bottom:16px;color:var(--color-danger, #e53e3e);opacity:0;transition:opacity 200ms;text-align:center;"></p>
+
+    <!-- Number pad -->
+    <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:20px;max-width:280px;width:100%;margin:0 auto;">
+      <button class="pin-btn" onclick="UnlockScreen.type('1')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">1</button>
+      <button class="pin-btn" onclick="UnlockScreen.type('2')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">2</button>
+      <button class="pin-btn" onclick="UnlockScreen.type('3')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">3</button>
+      <button class="pin-btn" onclick="UnlockScreen.type('4')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">4</button>
+      <button class="pin-btn" onclick="UnlockScreen.type('5')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">5</button>
+      <button class="pin-btn" onclick="UnlockScreen.type('6')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">6</button>
+      <button class="pin-btn" onclick="UnlockScreen.type('7')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">7</button>
+      <button class="pin-btn" onclick="UnlockScreen.type('8')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">8</button>
+      <button class="pin-btn" onclick="UnlockScreen.type('9')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">9</button>
+      <div></div>
+      <button class="pin-btn" onclick="UnlockScreen.type('0')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">0</button>
+      <button class="pin-btn" onclick="UnlockScreen.delete()" style="width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:transparent;border:none;"><i data-lucide="delete" style="width:24px;height:24px;color:var(--color-dark);"></i></button>
+    </div>
+
+    <div style="text-align:center;margin-top:28px;">
+      <button id="unlock-biometric-btn" class="hidden" onclick="Auth.unlockBiometric()" style="background:none;border:none;color:var(--color-primary);font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px;margin-bottom:16px;">
+        <i data-lucide="fingerprint" style="width:16px;height:16px;"></i> Use Biometrics
+      </button>
+      <br>
+      <button onclick="Auth.logoutFromLockScreen()" style="background:none;border:none;color:var(--color-muted);font-size:13px;text-decoration:underline;">Not you? Log out</button>
+    </div>
+  </div>
+
+  <div id="verification-screen" class="hidden" style="position:fixed;inset:0;background:var(--color-bg);z-index:9992;display:flex;flex-direction:column;padding:var(--sp-6);">
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;text-align:center;">
+      <div style="width:80px;height:80px;border-radius:50%;margin:0 auto 24px;display:flex;align-items:center;justify-content:center;background:var(--color-primary);"><i data-lucide="mail-check" style="width:40px;height:40px;color:white;"></i></div>
+      <h2 style="font-size:24px;font-weight:800;margin-bottom:8px;">Check Your Email</h2>
+      <p id="verification-message" style="color:var(--color-muted);margin-bottom:24px;">Enter the six-digit code we sent you.</p>
+      <input type="text" id="verification-code" placeholder="000000" inputmode="numeric" maxlength="6" autocomplete="one-time-code" style="width:100%;padding:14px;border:1px solid var(--color-border);border-radius:var(--r-md);font-size:24px;text-align:center;letter-spacing:8px;">
+    </div>
+    <button class="btn btn-primary btn-full btn-lg" id="verify-submit" onclick="Auth.verifyEmail()">Confirm Email</button>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       REGISTRATION & PIN SETUP
+  ════════════════════════════════════════════════════════ -->
+  
+  <div id="registration-screen" class="hidden" style="position:fixed;top:0;left:0;right:0;bottom:0;background:var(--color-bg);z-index:9990;display:flex;flex-direction:column;padding:var(--sp-6);">
+    <div style="flex:1; overflow-y:auto; display:flex; flex-direction:column; justify-content:center;">
+      <div style="width:100px;height:100px;border-radius:50%;margin:0 auto 24px auto;display:flex;align-items:center;justify-content:center;background:var(--color-primary);">
+        <i data-lucide="user-plus" style="width:50px;height:50px;color:white;stroke-width:1.5;"></i>
+      </div>
+      <h2 style="font-size:24px;font-weight:800;color:var(--color-dark);margin-bottom:var(--sp-2);text-align:center;">Create Account</h2>
+      <p style="color:var(--color-muted);margin-bottom:var(--sp-6);font-size:14px;text-align:center;">Please provide your details. Don't worry, your financial data remains strictly offline on this device.</p>
+      
+      <div style="margin-bottom:var(--sp-4);">
+        <label style="display:block;font-size:12px;font-weight:600;margin-bottom:var(--sp-1);color:var(--color-dark);">Full Name</label>
+        <input type="text" id="reg-name" placeholder="John Doe" style="width:100%;padding:14px;border:1px solid var(--color-border);border-radius:var(--r-md);font-size:16px;">
+      </div>
+      <div style="margin-bottom:var(--sp-6);">
+        <label style="display:block;font-size:12px;font-weight:600;margin-bottom:var(--sp-1);color:var(--color-dark);">Email Address</label>
+        <input type="email" id="reg-email" placeholder="john@example.com" style="width:100%;padding:14px;border:1px solid var(--color-border);border-radius:var(--r-md);font-size:16px;">
+      </div>
+    </div>
+    
+    <button class="btn btn-primary btn-full btn-lg" onclick="Registration.submit()">
+      Continue →
+    </button>
+  </div>
+
+  <div id="pin-setup-screen" class="hidden" style="position:fixed;top:0;left:0;right:0;bottom:0;background:var(--color-bg);z-index:9991;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:var(--sp-6) 0;">
+    <div style="width:100px;height:100px;border-radius:50%;margin:0 auto 24px auto;display:flex;align-items:center;justify-content:center;background:var(--color-primary);">
+      <i data-lucide="shield-check" style="width:50px;height:50px;color:white;stroke-width:1.5;"></i>
+    </div>
+    <div style="text-align:center;margin-bottom:var(--sp-6);">
+      <h2 style="font-size:24px;font-weight:800;color:var(--color-dark);margin-bottom:var(--sp-2);">Set a 4-Digit PIN</h2>
+      <p style="color:var(--color-muted);font-size:14px;" id="pin-setup-msg">Create a PIN to secure your app.</p>
+    </div>
+    
+    <div style="display:flex;gap:12px;margin-bottom:var(--sp-8);" id="pin-setup-dots">
+      <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+      <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+      <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+      <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+    </div>
+    
+    <div class="pin-keypad" style="display:grid;grid-template-columns:repeat(3, 1fr);gap:24px;max-width:300px;margin:0 auto;width:100%;">
+      <button class="pin-btn" onclick="Registration.typePin('1')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">1</button>
+      <button class="pin-btn" onclick="Registration.typePin('2')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">2</button>
+      <button class="pin-btn" onclick="Registration.typePin('3')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">3</button>
+      <button class="pin-btn" onclick="Registration.typePin('4')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">4</button>
+      <button class="pin-btn" onclick="Registration.typePin('5')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">5</button>
+      <button class="pin-btn" onclick="Registration.typePin('6')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">6</button>
+      <button class="pin-btn" onclick="Registration.typePin('7')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">7</button>
+      <button class="pin-btn" onclick="Registration.typePin('8')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">8</button>
+      <button class="pin-btn" onclick="Registration.typePin('9')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">9</button>
+      <div></div>
+      <button class="pin-btn" onclick="Registration.typePin('0')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">0</button>
+      <button class="pin-btn" onclick="Registration.deletePin()" style="width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:transparent;border:none;"><i data-lucide="delete" style="width:24px;height:24px;color:var(--color-dark);"></i></button>
+    </div>
+  </div>
+  
+  
+
+  <!-- ═══════════════════════════════════════════════════════
+       APP SHELL
+  ════════════════════════════════════════════════════════ -->
+  <div id="app-shell" class="hidden">
+
+    <!-- Top Header -->
+    <header class="app-header" id="app-header">
+      <div class="header-left">
+        <div class="header-logo">M</div>
+        <div>
+          <div class="header-title" id="header-title">M-Pesa Tracker</div>
+          <div class="header-subtitle" id="header-subtitle">Live M-Pesa</div>
+        </div>
+      </div>
+      <div class="header-right">
+        <button class="icon-btn" id="header-search-btn" onclick="App.toggleSearch()" title="Search" style="display:none;">
+          <i data-lucide="search" style="width:20px;height:20px;"></i>
+        </button>
+        <button class="icon-btn" onclick="App.navigate('settings')" title="Settings">
+          <i data-lucide="settings" style="width:20px;height:20px;"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Screens -->
+    <main class="screens-container" id="screens-container">
+      <div id="pull-refresh" class="pull-refresh" aria-live="polite">
+        <span class="pull-refresh-spinner"></span>
+        <span id="pull-refresh-label">Refresh</span>
+      </div>
+
+      <!-- ── DASHBOARD ──────────────────────────────────── -->
+      <section class="screen active" id="screen-dashboard">
+
+        <!-- Hero Card -->
+        <div class="hero-card fade-in-up">
+          <button class="hero-privacy-btn" onclick="App.togglePrivacy()" title="Hide balances" aria-label="Hide balances">
+            <i data-lucide="eye-off" id="privacy-icon" style="width:20px;height:20px;"></i>
+          </button>
+          <div class="hero-label">Total Spent This Month</div>
+          <div class="hero-amount" id="dash-month-spent">KES 0</div>
+          <div class="hero-sub" id="dash-month-sub">Loading transactions...</div>
+          <div class="hero-row">
+            <div class="hero-stat">
+              <div class="hero-stat-label" id="dash-received-label">Received</div>
+              <div class="hero-stat-value" id="dash-month-received">KES 0</div>
+            </div>
+            <div class="hero-stat">
+              <div class="hero-stat-label" id="dash-net-label">Net Spend</div>
+              <div class="hero-stat-value" id="dash-net">KES 0</div>
+            </div>
+            <div class="hero-stat">
+              <div class="hero-stat-label">Balance</div>
+              <div class="hero-stat-value" id="dash-balance">KES 0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI Grid -->
+        <div class="kpi-grid fade-in-up stagger-1">
+          <div class="kpi-card">
+            <div class="kpi-icon" style="background:#E8F5E9;color:#2E7D32;"><i data-lucide="calendar" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="kpi-label">Today</div>
+            <div class="kpi-value" id="kpi-today">KES 0</div>
+            <div class="kpi-sub" id="kpi-today-sub">0 transactions</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon" style="background:#E3F2FD;color:#1565C0;"><i data-lucide="calendar" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="kpi-label">This Week</div>
+            <div class="kpi-value" id="kpi-week">KES 0</div>
+            <div class="kpi-sub" id="kpi-week-sub">0 transactions</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon" style="background:#FFF3E0;color:#E65100;"><i data-lucide="gauge" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="kpi-label">Average / Day</div>
+            <div class="kpi-value" id="kpi-daily-average">KES 0</div>
+            <div class="kpi-sub">This month</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon" style="background:#F3E5F5;color:#6A1B9A;"><i data-lucide="arrow-up-right" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="kpi-label">Highest Transaction</div>
+            <div class="kpi-value" id="kpi-highest">KES 0</div>
+            <div class="kpi-sub" id="kpi-highest-sub">No spending yet</div>
+          </div>
+        </div>
+
+        <!-- Insight Cards -->
+        <div class="section-header fade-in-up stagger-2">
+          <div class="section-title">Insights</div>
+        </div>
+        <div class="insights-scroll fade-in-up stagger-2" id="dash-insights">
+          <!-- Populated by JS -->
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="section-header fade-in-up stagger-3">
+          <div class="section-title">Quick View</div>
+        </div>
+        <div class="quick-actions fade-in-up stagger-3">
+          <div class="qa-btn" onclick="App.navigate('categories')">
+            <div class="qa-icon" style="background:#E8F5E9;color:#2E7D32;"><i data-lucide="pie-chart" style="width:20px;height:20px;stroke-width:2;"></i></div>
+            <div class="qa-label">Categories</div>
+          </div>
+          <div class="qa-btn" onclick="App.navigate('insights')">
+            <div class="qa-icon" style="background:#E3F2FD;color:#1565C0;"><i data-lucide="lightbulb" style="width:20px;height:20px;stroke-width:2;"></i></div>
+            <div class="qa-label">Insights</div>
+          </div>
+          <div class="qa-btn" onclick="App.navigate('budgets')">
+            <div class="qa-icon" style="background:#FFF3E0;color:#E65100;"><i data-lucide="target" style="width:20px;height:20px;stroke-width:2;"></i></div>
+            <div class="qa-label">Budgets</div>
+          </div>
+          <div class="qa-btn" onclick="App.navigate('reports')">
+            <div class="qa-icon" style="background:#FCE4EC;color:#AD1457;"><i data-lucide="file-text" style="width:20px;height:20px;stroke-width:2;"></i></div>
+            <div class="qa-label">Reports</div>
+          </div>
+          <div class="qa-btn" onclick="App.navigate('subscriptions')">
+            <div class="qa-icon" style="background:#E0F7FA;color:#00838F;"><i data-lucide="repeat" style="width:20px;height:20px;stroke-width:2;"></i></div>
+            <div class="qa-label">Subscriptions</div>
+          </div>
+        </div>
+
+        <!-- Top Category -->
+        <div class="section-header fade-in-up stagger-4">
+          <div class="section-title">Top This Month</div>
+          <button class="section-link" onclick="App.navigate('categories')">See all</button>
+        </div>
+        <div id="dash-top-cats" class="fade-in-up stagger-4" style="padding:0 var(--sp-4) var(--sp-3);">
+          <!-- Populated by JS -->
+        </div>
+
+        <!-- Recent Transactions -->
+        <div class="section-header fade-in-up stagger-5">
+          <div class="section-title">Recent</div>
+          <button class="section-link" onclick="App.navigate('transactions')">See all</button>
+        </div>
+        <div class="tx-card fade-in-up stagger-5">
+          <div class="tx-list" id="dash-recent-tx">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+        <div style="height:8px;"></div>
+
+      </section><!-- /dashboard -->
+
+
+      <!-- ── TRANSACTIONS ──────────────────────────────── -->
+      <section class="screen" id="screen-transactions">
+
+        <div class="search-bar-wrap" style="display:flex; gap:8px;">
+          <div class="input-wrap" style="flex:1;">
+            <span class="input-icon"><i data-lucide="search" style="width:16px;height:16px;"></i></span>
+            <input type="search" id="tx-search" class="input has-icon"
+              placeholder="Search transactions, names..."
+              oninput="Transactions.search(this.value)">
+          </div>
+          <select id="tx-date-filter" class="input" style="width: auto; padding: 0 12px; font-size: 14px;" onchange="Transactions.filterDate(this.value)">
+            <option value="all">All Time</option>
+            <option value="this_month">This Month</option>
+            <option value="last_month">Last Month</option>
+            <option value="this_year">This Year</option>
+          </select>
+        </div>
+
+        <!-- Filter Chips -->
+        <div class="chip-row" id="tx-filter-chips">
+          <div class="chip active" data-filter="all"    onclick="Transactions.filter('all')">All</div>
+          <div class="chip" data-filter="receive_money" onclick="Transactions.filter('receive_money')">💰 Received</div>
+          <div class="chip" data-filter="send_money"    onclick="Transactions.filter('send_money')">↑ Sent</div>
+          <div class="chip" data-filter="buy_goods"     onclick="Transactions.filter('buy_goods')">🛒 Buy Goods</div>
+          <div class="chip" data-filter="paybill"       onclick="Transactions.filter('paybill')">📄 Paybill</div>
+          <div class="chip" data-filter="withdraw"      onclick="Transactions.filter('withdraw')">💵 Withdraw</div>
+          <div class="chip" data-filter="fuliza_borrow" onclick="Transactions.filter('fuliza_borrow')">🔄 Fuliza</div>
+        </div>
+
+        <!-- Transaction List -->
+        <div id="tx-list-container">
+          <!-- Populated by JS -->
+        </div>
+
+      </section><!-- /transactions -->
+
+
+      <!-- ── CATEGORIES ────────────────────────────────── -->
+      <section class="screen" id="screen-categories">
+
+        <!-- Period Selector -->
+        <div style="padding:var(--sp-4) var(--sp-4) 0;">
+          <div class="period-selector" style="padding:0;">
+            <button class="period-btn active" id="cat-period-jun" onclick="Categories.setPeriod('jun')">June</button>
+            <button class="period-btn" id="cat-period-may" onclick="Categories.setPeriod('may')">May</button>
+            <button class="period-btn" id="cat-period-apr" onclick="Categories.setPeriod('apr')">April</button>
+            <button class="period-btn" id="cat-period-all" onclick="Categories.setPeriod('all')">All Time</button>
+          </div>
+        </div>
+
+        <!-- Donut Chart -->
+        <div class="section-header">
+          <div class="section-title">Spending by Category</div>
+        </div>
+        <div class="chart-container">
+          <div class="chart-canvas-wrap">
+            <canvas id="cat-donut-chart"></canvas>
+            <div class="chart-center-label" id="cat-chart-center">
+              <div class="chart-center-amount" id="cat-total-amount">KES 0</div>
+              <div class="chart-center-sub">Total Spent</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Category List -->
+        <div class="section-header">
+          <div class="section-title">Breakdown</div>
+        </div>
+        <div class="cat-list" id="cat-list">
+          <!-- Populated by JS -->
+        </div>
+
+      </section><!-- /categories -->
+
+
+      <!-- ── INSIGHTS ──────────────────────────────────── -->
+      <section class="screen" id="screen-insights">
+
+        <!-- Plain English Summary -->
+        <div class="section-header">
+          <div class="section-title">Your Month in Plain English</div>
+        </div>
+        <div class="summary-card" id="insights-summary">
+          <!-- Populated by JS -->
+        </div>
+
+        <!-- Spending Trend Chart -->
+        <div class="section-header">
+          <div class="section-title">Spending Trend</div>
+        </div>
+        <div class="insight-section">
+          <div class="insight-section-body" style="padding:var(--sp-4);">
+            <canvas id="trend-chart" height="180"></canvas>
+          </div>
+        </div>
+
+        <!-- Top Categories -->
+        <div class="section-header">
+          <div class="section-title">Top Spending Categories</div>
+        </div>
+        <div class="insight-section">
+          <div class="insight-section-body" id="insights-top-cats">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Top Recipients -->
+        <div class="section-header">
+          <div class="section-title">Top Recipients</div>
+        </div>
+        <div class="insight-section">
+          <div class="insight-section-body" id="insights-recipients">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Fees & Fuliza -->
+        <div class="section-header">
+          <div class="section-title">Charges & Fuliza</div>
+        </div>
+        <div style="display:flex;gap:var(--sp-3);padding:0 var(--sp-4) var(--sp-4);">
+          <div class="kpi-card" style="flex:1;">
+            <div class="kpi-icon" style="background:#FFF3E0;">💸</div>
+            <div class="kpi-label">Fees Paid</div>
+            <div class="kpi-value" id="ins-fees">KES 0</div>
+            <div class="kpi-sub" id="ins-fees-sub">This month</div>
+          </div>
+          <div class="kpi-card" style="flex:1;">
+            <div class="kpi-icon" style="background:#FFEBEE;">🔄</div>
+            <div class="kpi-label">Fuliza Used</div>
+            <div class="kpi-value" id="ins-fuliza">KES 0</div>
+            <div class="kpi-sub" id="ins-fuliza-sub">Times borrowed</div>
+          </div>
+        </div>
+
+        <!-- Cash Leakage -->
+        <div class="section-header">
+          <div class="section-title">Cash Leakage</div>
+        </div>
+        <div class="insight-section" style="margin:0 var(--sp-4) var(--sp-4);">
+          <div class="insight-section-body" id="insights-cash-leak">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+      </section><!-- /insights -->
+
+
+
+
+
+      <!-- ── BUDGETS ────────────────────────────────────── -->
+      <section class="screen" id="screen-budgets">
+
+        <!-- Alert Banners -->
+        <div id="budget-alerts">
+          <!-- Populated by JS -->
+        </div>
+
+        <div class="section-header">
+          <div class="section-title">Monthly Budgets</div>
+          <button class="btn btn-sm btn-secondary" onclick="Budgets.showAddModal()">+ Add</button>
+        </div>
+
+        <!-- Budget Cards -->
+        <div id="budget-cards">
+          <!-- Populated by JS -->
+        </div>
+
+        <!-- Daily Limit Card -->
+        <div class="section-header">
+          <div class="section-title">Daily Spending</div>
+        </div>
+        <div class="budget-card">
+          <div class="budget-header">
+            <div class="budget-name"><span class="budget-name-icon">📅</span> Daily Limit</div>
+            <button class="btn btn-sm btn-ghost" onclick="Budgets.editDaily()">Edit</button>
+          </div>
+          <div class="budget-amounts">
+            <div class="budget-spent" id="daily-spent">KES 0</div>
+            <div class="budget-limit">of <span id="daily-limit-display">KES 3,000</span></div>
+          </div>
+          <div class="progress-wrap">
+            <div class="progress-bar green" id="daily-progress" style="width:0%"></div>
+          </div>
+          <div style="margin-top:8px;display:flex;justify-content:space-between;">
+            <span class="text-muted" style="font-size:12px;">Today's spending</span>
+            <span class="budget-remaining" id="daily-remaining" style="color:var(--color-success);">KES 3,000 left</span>
+          </div>
+        </div>
+
+        <!-- Budget Tips -->
+        <div class="section-header">
+          <div class="section-title">Budget Tips</div>
+        </div>
+        <div id="budget-tips" style="padding:0 var(--sp-4) var(--sp-4);">
+          <!-- Populated by JS -->
+        </div>
+
+      </section><!-- /budgets -->
+
+      <!-- ── SUBSCRIPTIONS ──────────────────────────────── -->
+      <section class="screen" id="screen-subscriptions">
+        <div class="section-header">
+          <div class="section-title">Upcoming Bills & Subscriptions</div>
+        </div>
+        <p style="padding: 0 var(--sp-4); font-size: 13px; color: var(--color-muted); margin-bottom: var(--sp-3);">
+          We automatically detect recurring payments like rent, utilities, and TV subscriptions based on your past spending.
+        </p>
+        <div id="subs-list">
+          <!-- Populated by JS -->
+        </div>
+      </section><!-- /subscriptions -->
+
+
+      <!-- ── REPORTS ────────────────────────────────────── -->
+      <section class="screen" id="screen-reports">
+
+        <div class="period-selector">
+          <button class="period-btn active" id="rpt-btn-jun" onclick="Reports.setPeriod('jun')">June 2026</button>
+          <button class="period-btn" id="rpt-btn-may"  onclick="Reports.setPeriod('may')">May 2026</button>
+          <button class="period-btn" id="rpt-btn-apr"  onclick="Reports.setPeriod('apr')">April 2026</button>
+        </div>
+
+        <!-- Summary Table -->
+        <div class="section-header">
+          <div class="section-title" id="rpt-title">June 2026 Report</div>
+        </div>
+        <div class="report-summary-card" id="rpt-summary">
+          <!-- Populated by JS -->
+        </div>
+
+        <!-- Top Categories in Report -->
+        <div class="section-header">
+          <div class="section-title">Top Categories</div>
+        </div>
+        <div class="insight-section">
+          <div class="insight-section-body" id="rpt-cats">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Top Recipients in Report -->
+        <div class="section-header">
+          <div class="section-title">Top Recipients</div>
+        </div>
+        <div class="insight-section" style="margin:0 var(--sp-4) var(--sp-4);">
+          <div class="insight-section-body" id="rpt-recipients">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Spending Chart for Report -->
+        <div class="section-header">
+          <div class="section-title">Daily Spending</div>
+        </div>
+        <div class="insight-section" style="margin:0 var(--sp-4) var(--sp-4);">
+          <div class="insight-section-body" style="padding:var(--sp-4);">
+            <canvas id="report-chart" height="160"></canvas>
+          </div>
+        </div>
+
+        <!-- Export Buttons -->
+        <div class="section-header">
+          <div class="section-title">Export</div>
+        </div>
+        <div class="export-btns">
+          <button class="btn btn-secondary btn-full" onclick="Reports.exportCSV()" style="display:flex;align-items:center;justify-content:center;gap:8px;">
+            <i data-lucide="download" style="width:18px;height:18px;"></i> Export CSV
+          </button>
+          <button class="btn btn-primary btn-full" onclick="Reports.exportPDF()" style="display:flex;align-items:center;justify-content:center;gap:8px;">
+            <i data-lucide="file-text" style="width:18px;height:18px;"></i> Export PDF
+          </button>
+        </div>
+        <div style="height:8px;"></div>
+
+      </section><!-- /reports -->
+
+
+      <!-- ── SETTINGS ──────────────────────────────────── -->
+      <section class="screen" id="screen-settings">
+
+        <!-- Profile -->
+        <div class="profile-card">
+          <div class="profile-avatar"><i data-lucide="user" style="width:28px;height:28px;color:white;stroke-width:2;"></i></div>
+          <div>
+            <div class="profile-name" id="settings-profile-name">M-Pesa User</div>
+            <div class="profile-mode" id="settings-profile-email">Account</div>
+            <div class="profile-phone">Currency: KES</div>
+          </div>
+        </div>
+
+        <!-- Data -->
+        <div style="height:var(--sp-4);"></div>
+        <div class="settings-section">
+          <div class="settings-section-label">Data</div>
+          <div class="settings-row" onclick="Settings.syncSms()">
+            <div class="settings-icon" style="background:#E8F5E9;color:#2E7D32;"><i data-lucide="refresh-cw" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">Sync M-Pesa Messages</div>
+              <div class="settings-desc">Re-read SMS inbox for new transactions</div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-muted);"></i>
+          </div>
+          <div class="settings-row" onclick="Settings.exportData()">
+            <div class="settings-icon" style="background:#E3F2FD;color:#1565C0;"><i data-lucide="upload" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">Export My Data</div>
+              <div class="settings-desc">Download all transactions as CSV</div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-muted);"></i>
+          </div>
+          <div class="settings-row" onclick="Settings.deleteData()">
+            <div class="settings-icon" style="background:#FFEBEE;color:#C62828;"><i data-lucide="trash-2" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">Delete All Data</div>
+              <div class="settings-desc">Wipe all stored transactions and budgets</div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-danger);"></i>
+          </div>
+        </div>
+
+        <!-- Preferences -->
+        <div style="height:var(--sp-4);"></div>
+        <div class="settings-section">
+          <div class="settings-section-label">Preferences</div>
+          <div class="settings-row" onclick="Settings.manageRules()">
+            <div class="settings-icon" style="background:#F3E5F5;color:#6A1B9A;"><i data-lucide="tag" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">Smart Categorization Rules</div>
+              <div class="settings-desc">Manage custom payee categories</div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-muted);"></i>
+          </div>
+          <div class="settings-row">
+            <div class="settings-icon" style="background:#FFF3E0;color:#E65100;"><i data-lucide="bell" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">Spending Alerts</div>
+              <div class="settings-desc">Notify when budget is 80% used</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="toggle-alerts" checked onchange="Settings.toggle('alerts', this.checked)">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <div class="settings-icon" style="background:#E1F5FE;color:#0288D1;"><i data-lucide="fingerprint" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">Biometric Login</div>
+              <div class="settings-desc">Use Fingerprint/Face ID to unlock</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="toggle-biometric" onchange="Settings.toggleBiometric(this.checked)">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <div class="settings-icon" style="background:#E0F7FA;color:#00838F;"><i data-lucide="moon" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">Dark Mode</div>
+              <div class="settings-desc">Switch to dark theme (coming soon)</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="toggle-dark" disabled>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Privacy -->
+        <div style="height:var(--sp-4);"></div>
+        <div class="settings-section">
+          <div class="settings-section-label">Privacy & Security</div>
+          <div class="settings-row" onclick="Settings.showPrivacy()">
+            <div class="settings-icon" style="background:#E8EAF6;color:#1A237E;"><i data-lucide="shield" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">Privacy Policy</div>
+              <div class="settings-desc">How we protect your data</div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-muted);"></i>
+          </div>
+          <div class="settings-row" onclick="Settings.managePermissions()">
+            <div class="settings-icon" style="background:#EFEBE9;color:#4E342E;"><i data-lucide="clipboard-list" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">App Permissions</div>
+              <div class="settings-desc">Manage READ_SMS permission</div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-muted);"></i>
+          </div>
+          <div class="settings-row" onclick="Settings.showSessions()">
+            <div class="settings-icon" style="background:#FFF3E0;color:#E65100;"><i data-lucide="smartphone" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">Active Sessions</div>
+              <div class="settings-desc">Manage your logged-in devices</div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-muted);"></i>
+          </div>
+        </div>
+
+        <!-- About -->
+        <div style="height:var(--sp-4);"></div>
+        <div class="settings-section">
+          <div class="settings-section-label">About</div>
+          <div class="settings-row">
+            <div class="settings-icon" style="background:#E8F5E9;color:#2E7D32;"><i data-lucide="smartphone" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">M-Pesa Tracker</div>
+              <div class="settings-desc">Version 1.0.0 · Made for Kenya 🇰🇪</div>
+            </div>
+          </div>
+        </div>
+        <div style="height:var(--sp-4);"></div>
+        <div class="settings-section">
+          <div class="settings-section-label">Account</div>
+          <div class="settings-row" onclick="Settings.openAccountPinChange()" style="cursor:pointer;">
+            <div class="settings-icon" style="background:#E1F5FE;color:#0288D1;"><i data-lucide="key" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label">Change Account PIN</div>
+              <div class="settings-desc">Update your 4-digit security PIN</div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-muted);"></i>
+          </div>
+          <div class="settings-row" onclick="Settings.logout()" role="button" tabindex="0">
+            <div class="settings-icon" style="background:#F5F5F5;color:#424242;"><i data-lucide="log-out" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label" style="color:#424242;">Log Out</div>
+              <div class="settings-desc">Sign out of this account on this device</div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-muted);"></i>
+          </div>
+          <div class="settings-row" onclick="Settings.deleteAccount()" role="button" tabindex="0">
+            <div class="settings-icon" style="background:#FFEBEE;color:#C62828;"><i data-lucide="trash-2" style="width:18px;height:18px;stroke-width:2;"></i></div>
+            <div class="settings-info">
+              <div class="settings-label" style="color:#C62828;">Delete Account</div>
+              <div class="settings-desc">Permanently delete your data</div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--color-muted);"></i>
+          </div>
+        </div>
+        <div style="height:var(--sp-8);"></div>
+
+      </section><!-- /settings -->
+
+    </main><!-- /screens-container -->
+
+    <!-- Bottom Navigation -->
+    <nav id="bottom-nav">
+      <div class="nav-item active" id="nav-dashboard" onclick="App.navigate('dashboard')">
+        <div class="nav-active-dot"></div>
+        <div class="nav-icon"><i data-lucide="home"></i></div>
+        <span class="nav-label">Home</span>
+      </div>
+      <div class="nav-item" id="nav-transactions" onclick="App.navigate('transactions')">
+        <div class="nav-active-dot"></div>
+        <div class="nav-icon"><i data-lucide="list"></i></div>
+        <span class="nav-label">Transactions</span>
+      </div>
+      <div class="nav-item" id="nav-insights" onclick="App.navigate('insights')">
+        <div class="nav-active-dot"></div>
+        <div class="nav-icon"><i data-lucide="trending-up"></i></div>
+        <span class="nav-label">Insights</span>
+      </div>
+      <div class="nav-item" id="nav-budgets" onclick="App.navigate('budgets')">
+        <div class="nav-active-dot"></div>
+        <div class="nav-icon"><i data-lucide="target"></i></div>
+        <span class="nav-label">Budgets</span>
+      </div>
+      <div class="nav-item" id="nav-reports" onclick="App.navigate('reports')">
+        <div class="nav-active-dot"></div>
+        <div class="nav-icon"><i data-lucide="file-text"></i></div>
+        <span class="nav-label">Reports</span>
+      </div>
+    </nav>
+
+  </div><!-- /app-shell -->
+
+</div><!-- /app -->
+
+
+<!-- ═══════════════════════════════════════════════════════
+     MODALS
+════════════════════════════════════════════════════════ -->
+
+<!-- Transaction Detail Modal -->
+<div class="modal-backdrop" id="modal-tx-detail" onclick="Modal.closeOnBackdrop(event,'modal-tx-detail')">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <div class="modal-header">
+      <div class="modal-title">Transaction Details</div>
+      <button class="icon-btn modal-close" onclick="Modal.close('modal-tx-detail')">
+        <i data-lucide="x" style="width:20px;height:20px;"></i>
+      </button>
+    </div>
+    <div class="modal-body" id="modal-tx-body"><!-- Populated by JS --></div>
+  </div>
+</div>
+
+<!-- Category Edit Modal -->
+<div class="modal-backdrop" id="modal-cat-edit" onclick="Modal.closeOnBackdrop(event,'modal-cat-edit')">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <div class="modal-header">
+      <div class="modal-title">Change Category</div>
+      <button class="icon-btn modal-close" onclick="Modal.close('modal-cat-edit')">
+        <i data-lucide="x" style="width:20px;height:20px;"></i>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:14px;color:var(--color-muted);">Select the correct category for this transaction.</p>
+      <div class="cat-grid" id="cat-edit-grid"><!-- Populated by JS --></div>
+      <div style="margin-top:var(--sp-5);">
+        <button class="btn btn-primary btn-full" id="cat-save-btn" onclick="Categories.saveCategory()">Save Category</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Rules Edit Modal -->
+<div class="modal-backdrop" id="modal-rules-edit" onclick="Modal.closeOnBackdrop(event,'modal-rules-edit')">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <div class="modal-header">
+      <div class="modal-title">Custom Rules</div>
+      <button class="icon-btn modal-close" onclick="Modal.close('modal-rules-edit')">
+        <i data-lucide="x" style="width:20px;height:20px;"></i>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:14px;color:var(--color-muted);margin-bottom:12px;">Automatically categorize transactions based on keywords in the payee name or account.</p>
+      <div id="rules-list" style="margin-bottom:16px;"></div>
+      <div style="background:var(--color-bg);padding:12px;border-radius:12px;">
+        <input class="input" type="text" id="rule-keyword-input" placeholder="Keyword (e.g. Netflix)" style="margin-bottom:8px;">
+        <select class="input" id="rule-cat-select" style="margin-bottom:12px;"><!-- JS --></select>
+        <button class="btn btn-primary btn-full" onclick="Settings.addRule()">Add Rule</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+
+<!-- Change Server PIN Modal -->
+<div id="account-pin-screen" class="hidden" style="position:fixed;top:0;left:0;right:0;bottom:0;background:var(--color-bg);z-index:9991;display:flex;flex-direction:column;align-items:center;padding:var(--sp-6) 0;">
+  <button class="icon-btn" onclick="Settings.closeAccountPinChange()" style="position:absolute;top:var(--sp-4);left:var(--sp-4);z-index:100;">
+    <i data-lucide="x" style="width:20px;height:20px;"></i>
+  </button>
+  
+  <div style="text-align:center;margin-bottom:var(--sp-6);margin-top:var(--sp-4);">
+    <h2 style="font-size:24px;font-weight:800;color:var(--color-dark);margin-bottom:var(--sp-2);" id="accountpin-title">Enter New PIN</h2>
+    <p style="color:var(--color-muted);font-size:14px;" id="accountpin-msg">Create your new 4-digit PIN.</p>
+  </div>
+  
+  <div style="display:flex;gap:12px;margin-bottom:var(--sp-8);" id="accountpin-dots">
+    <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+    <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+    <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+    <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--color-primary);"></div>
+  </div>
+  
+  <div id="accountpin-keypad" class="pin-keypad" style="display:grid;grid-template-columns:repeat(3, 1fr);gap:24px;max-width:300px;margin:0 auto;width:100%;">
+    <!-- Keypad populated dynamically -->
+    <button class="pin-btn" onclick="Settings.typeAccountPinKey('1')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">1</button>
+    <button class="pin-btn" onclick="Settings.typeAccountPinKey('2')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">2</button>
+    <button class="pin-btn" onclick="Settings.typeAccountPinKey('3')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">3</button>
+    <button class="pin-btn" onclick="Settings.typeAccountPinKey('4')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">4</button>
+    <button class="pin-btn" onclick="Settings.typeAccountPinKey('5')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">5</button>
+    <button class="pin-btn" onclick="Settings.typeAccountPinKey('6')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">6</button>
+    <button class="pin-btn" onclick="Settings.typeAccountPinKey('7')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">7</button>
+    <button class="pin-btn" onclick="Settings.typeAccountPinKey('8')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">8</button>
+    <button class="pin-btn" onclick="Settings.typeAccountPinKey('9')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">9</button>
+    <div></div>
+    <button class="pin-btn" onclick="Settings.typeAccountPinKey('0')" style="width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--color-surface);border:none;box-shadow:var(--shadow-sm);">0</button>
+    <button class="pin-btn" onclick="Settings.deleteAccountPinKey()" style="width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:transparent;border:none;"><i data-lucide="delete" style="width:24px;height:24px;color:var(--color-dark);"></i></button>
+  </div>
+
+  <div id="accountpin-code-section" class="hidden" style="width:100%;max-width:320px;text-align:center;">
+    <div class="input-group">
+      <label class="input-label" style="text-align:left;">Email Verification Code</label>
+      <input type="text" inputmode="numeric" pattern="[0-9]*" class="input-field" id="accountpin-code" placeholder="000000" maxlength="6" style="text-align:center;font-size:24px;letter-spacing:4px;font-weight:700;">
+    </div>
+    <button class="btn btn-primary" onclick="Settings.submitPinChange()" style="width:100%;margin-top:var(--sp-4);" id="btn-submit-pin">Change PIN</button>
+  </div>
+</div>
+
+<!-- Sessions Screen -->
+<div id="sessions-screen" class="hidden" style="position:fixed;top:0;left:0;right:0;bottom:0;background:var(--color-bg);z-index:9990;display:flex;flex-direction:column;">
+  <header style="background:var(--color-primary);color:white;padding:var(--sp-4);display:flex;align-items:center;position:sticky;top:0;z-index:10;box-shadow:var(--shadow-sm);">
+    <button class="icon-btn" onclick="Settings.closeSessions()" style="color:white;margin-right:var(--sp-3);">
+      <i data-lucide="arrow-left" style="width:24px;height:24px;"></i>
+    </button>
+    <h1 style="font-size:20px;font-weight:700;">Active Sessions</h1>
+  </header>
+  <div style="padding:var(--sp-4);overflow-y:auto;flex:1;">
+    <div style="font-size:14px;color:var(--color-muted);margin-bottom:var(--sp-4);">
+      These are the devices that are currently logged into your account.
+    </div>
+    <div id="sessions-list" style="display:flex;flex-direction:column;gap:12px;"></div>
+    <button class="btn btn-outline" style="width:100%;margin-top:var(--sp-4);color:var(--color-danger);border-color:var(--color-danger);" onclick="Settings.revokeAllSessions()">
+      Revoke All Other Sessions
+    </button>
+  </div>
+</div>
+
+<!-- Delete Account Modal -->
+<div class="modal-backdrop" id="modal-delete-account" onclick="Modal.closeOnBackdrop(event,'modal-delete-account')">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <div class="modal-header">
+      <div class="modal-title" style="color:var(--color-danger);">Delete Account</div>
+      <button class="icon-btn modal-close" onclick="Modal.close('modal-delete-account')">
+        <i data-lucide="x" style="width:20px;height:20px;"></i>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div style="background:#FFEBEE;color:#C62828;padding:12px;border-radius:8px;font-size:14px;margin-bottom:16px;">
+        <i data-lucide="alert-triangle" style="width:18px;height:18px;display:inline-block;vertical-align:middle;margin-right:4px;"></i>
+        <strong style="vertical-align:middle;">Warning: This cannot be undone.</strong>
+      </div>
+      <p style="font-size:14px;color:var(--color-dark);margin-bottom:16px;">
+        Deleting your account will permanently wipe your profile, security PIN, and sync settings from our servers. 
+        Your local transaction data will remain on this device until you uninstall the app.
+      </p>
+      <div class="input-group">
+        <label class="input-label">Enter your 4-digit PIN to confirm</label>
+        <input type="password" inputmode="numeric" class="input-field" id="delete-account-pin" placeholder="••••" maxlength="4" style="text-align:center;font-size:24px;letter-spacing:8px;">
+      </div>
+      <button class="btn btn-primary" style="width:100%;margin-top:24px;background:var(--color-danger);" onclick="Settings.confirmDeleteAccount()">Permanently Delete</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="modal-budget-add" onclick="Modal.closeOnBackdrop(event,'modal-budget-add')">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <div class="modal-header">
+      <div class="modal-title" id="budget-modal-title">Set Budget</div>
+      <button class="icon-btn modal-close" onclick="Modal.close('modal-budget-add')">
+        <i data-lucide="x" style="width:20px;height:20px;"></i>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div style="margin-bottom:var(--sp-4);">
+        <label style="font-size:13px;font-weight:700;color:var(--color-text-2);display:block;margin-bottom:8px;">Category</label>
+        <select class="input" id="budget-cat-select" style="cursor:pointer;">
+          <!-- Populated by JS -->
+        </select>
+      </div>
+      <div style="margin-bottom:var(--sp-5);">
+        <label style="font-size:13px;font-weight:700;color:var(--color-text-2);display:block;margin-bottom:8px;">Monthly Limit (KES)</label>
+        <input class="input" type="number" id="budget-amount-input" placeholder="e.g. 5000" min="100">
+      </div>
+      <button class="btn btn-primary btn-full" onclick="Budgets.saveBudget()">Save Budget</button>
+    </div>
+  </div>
+</div>
+
+<!-- Alert/Toast -->
+<div id="toast" style="
+  position:fixed; bottom:calc(var(--nav-h) + var(--sp-4) + var(--safe-bottom));
+  left:50%; transform:translateX(-50%) translateY(20px);
+  background:var(--color-dark); color:#fff;
+  padding:12px 20px; border-radius:var(--r-full);
+  font-size:14px; font-weight:600;
+  max-width:calc(430px - 32px); width:max-content;
+  z-index:99999; opacity:0; transition:all 300ms ease;
+  text-align:center; pointer-events:none;
+  white-space:nowrap;
+"></div>
+
+
+<!-- Scripts -->
+<script src="js/data.js"></script>
+<script src="js/parser.js"></script>
+<script src="js/app.js"></script>
+
+</body>
+</html>

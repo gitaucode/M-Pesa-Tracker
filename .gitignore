@@ -1,0 +1,16 @@
+node_modules/
+worker/node_modules/
+
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/capacitor-cordova-android-plugins/src/main/libs/
+
+worker/.wrangler/
+.wrangler/
+
+*.log
+*.tmp
+.DS_Store

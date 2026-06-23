@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">M-Pesa Tracker</string>
+    <string name="title_activity_main">M-Pesa Tracker</string>
+    <string name="package_name">com.mpesatracker.app</string>
+    <string name="custom_url_scheme">com.mpesatracker.app</string>
+</resources>

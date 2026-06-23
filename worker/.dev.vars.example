@@ -1,0 +1,2 @@
+RESEND_API_KEY=re_replace_with_your_key
+FROM_EMAIL=M-Pesa Tracker <auth@example.com>

@@ -1,0 +1,27 @@
+{
+  "name": "mpesa-tracker",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "sync": "npx cap sync android",
+    "android": "npx cap open android",
+    "build": "npx cap sync android && npx cap open android",
+    "copy": "npx cap copy android"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "@capacitor/android": "^8.4.1",
+    "@capacitor/cli": "^8.4.1",
+    "@capacitor/core": "^8.4.1",
+    "@capacitor/haptics": "^8.0.2",
+    "chart.js": "^4.4.0",
+    "lucide": "^0.468.0",
+    "sharp": "^0.35.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5"
+  }
+}

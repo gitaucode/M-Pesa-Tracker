@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Primary brand colors — deep forest green / M-Pesa inspired -->
+    <color name="colorPrimary">#1B5E37</color>
+    <color name="colorPrimaryDark">#0D3D21</color>
+    <color name="colorAccent">#00A651</color>
+
+    <!-- Status bar & navigation bar -->
+    <color name="colorStatusBar">#1B5E37</color>
+    <color name="colorNavigationBar">#FFFFFF</color>
+
+    <!-- Background -->
+    <color name="colorBackground">#EFF5EF</color>
+    <color name="colorSurface">#FFFFFF</color>
+</resources>
