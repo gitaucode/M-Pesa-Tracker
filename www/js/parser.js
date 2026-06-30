@@ -8,7 +8,7 @@ const MpesaParser = (() => {
   // Regex patterns for each M-Pesa transaction type
   const PATTERNS = {
 
-    receive_money: /^([A-Z0-9]+)\s+Confirmed\.\s*You have received\s*KES\s*([\d,]+\.?\d*)\s*from\s+([A-Z\s]+)\s+([\d+]+)\s*on\s+(\d+\/\d+\/\d+)\s+at\s+(\d+:\d+\s*[AP]M)\.\s*New M-PESA balance is\s*KES\s*([\d,]+\.?\d*)\./i,
+    receive_money: /^([A-Z0-9]+)\s+Confirmed\.\s*(?:You have\s+)?KES\s*([\d,]+\.?\d*)\s*received\s+from\s+([A-Z\s]+)\s+([\d+]+)\s*on\s+(\d+\/\d+\/\d+)\s+at\s+(\d+:\d+\s*[AP]M)\.?\s*New M-PESA balance is\s*KES\s*([\d,]+\.?\d*)\./i,
 
     send_money: /^([A-Z0-9]+)\s+Confirmed\.\s*You have sent\s*KES\s*([\d,]+\.?\d*)\s*to\s+([A-Z\s]+)\s+([\d+]+)\s*on\s+(\d+\/\d+\/\d+)\s+at\s+(\d+:\d+\s*[AP]M)\.\s*New M-PESA balance is\s*KES\s*([\d,]+\.?\d*)\..*?Transaction cost,\s*KES\s*([\d,]+\.?\d*)/i,
 
@@ -26,7 +26,7 @@ const MpesaParser = (() => {
 
     reversal: /^([A-Z0-9]+)\s+Confirmed\.\s*You have received\s*KES\s*([\d,]+\.?\d*)\s*from REVERSAL\s*on\s+(\d+\/\d+\/\d+)/i,
 
-    deposit: /^([A-Z0-9]+)\s+Confirmed\.\s*KES\s*([\d,]+\.?\d*)\s*deposited to your M-PESA\s*on\s+(\d+\/\d+\/\d+)/i,
+    deposit: /^([A-Z0-9]+)\s+Confirmed\.\s*(?:(?:You have\s+)?(?:KES\s*([\d,]+\.?\d*)\s*deposited to your M-PESA(?:\s+account)?|deposited\s+KES\s*([\d,]+\.?\d*)\s+to your M-PESA(?:\s+account)?)\s*on\s+(\d+\/\d+\/\d+)(?:\s+at\s+(\d+:\d+\s*[AP]M))?|On\s+(\d+\/\d+\/\d+)\s+at\s+(\d+:\d+\s*[AP]M)\s+Give\s+KES\s*([\d,]+\.?\d*)\s+cash\s+to\s+(.+?)\s+New M-PESA balance is\s+KES\s*([\d,]+\.?\d*))\.?(?:\s*New M-PESA balance is\s*KES\s*([\d,]+\.?\d*))?/i,
   };
 
   function parseAmount(str) {
@@ -235,12 +235,19 @@ const MpesaParser = (() => {
     if (!result) {
       m = text.match(PATTERNS.deposit);
       if (m) {
+        const isAgentDeposit = Boolean(m[6]);
+        const date = isAgentDeposit
+          ? parseKenyaDate(m[6], m[7])
+          : (m[5]
+            ? parseKenyaDate(m[4], m[5])
+            : (senderDate ? new Date(senderDate) : parseKenyaDate(m[4], null)));
         result = {
           code: m[1], type: 'deposit',
-          name: 'M-PESA Deposit', fee: 0,
-          amount: parseAmount(m[2]),
-          balance: 0,
-          date: senderDate ? new Date(senderDate).toISOString() : parseKenyaDate(m[3], null).toISOString()
+          name: isAgentDeposit ? m[9].trim() : 'M-PESA Deposit',
+          fee: 0,
+          amount: parseAmount(isAgentDeposit ? m[8] : (m[2] || m[3])),
+          balance: parseAmount(isAgentDeposit ? m[10] : (m[11] || '0')),
+          date: date.toISOString()
         };
       }
     }
